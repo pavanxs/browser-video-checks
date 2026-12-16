@@ -1,10 +1,15 @@
 name: Browser video checks
 on:
   workflow_dispatch:
+    inputs:
+      apple_26_only:
+        type: boolean
+        description: Run only the additional macOS 26 Apple silicon browsers
+        default: false
 permissions:
   contents: read
 concurrency:
-  group: video-suite
+  group: video-suite-${{ inputs.apple_26_only }}
   cancel-in-progress: false
 jobs:
   browser:
@@ -12,14 +17,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { os: ubuntu-24.04, engine: chrome }
-          - { os: ubuntu-24.04-arm, engine: chromium }
-          - { os: windows-2025, engine: msedge }
-          - { os: windows-11-arm, engine: msedge }
-          - { os: macos-15-intel, engine: chrome }
-          - { os: macos-15, engine: chrome }
-          - { os: macos-15, engine: webkit }
+        include: >-
+          ${{ fromJSON(inputs.apple_26_only &&
+          '[{"os":"macos-26","engine":"chrome"},{"os":"macos-26","engine":"webkit"}]' ||
+          '[{"os":"ubuntu-24.04","engine":"chrome"},
+            {"os":"ubuntu-24.04-arm","engine":"chromium"},
+            {"os":"windows-2025","engine":"msedge"},
+            {"os":"windows-11-arm","engine":"msedge"},
+            {"os":"macos-15-intel","engine":"chrome"},
+            {"os":"macos-15","engine":"chrome"},
+            {"os":"macos-15","engine":"webkit"}]') }}
     runs-on: ${{ matrix.os }}
     name: ${{ matrix.os }} / ${{ matrix.engine }}
     timeout-minutes: 35
