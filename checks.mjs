@@ -282,11 +282,22 @@ async function suite() {
     await page.locator(".script-list button").nth(1).click()
     await ready(".caption-overlay .spoken", 15000)
     check(await el("video").evaluate((v) => v.currentTime > 0))
+    const word = await el(".caption-overlay .spoken").innerText()
     await play()
+    stage = "word progression"
+    await page.waitForFunction((previous) => {
+      const current = document.querySelector(".caption-overlay .spoken")?.textContent
+      return !!current && current !== previous
+    }, word)
   })
   await test("Clip discovery", "/clips", async (m) => {
     await upload(speech)
-    await measure(".cl-tabs", m)
+    // The demo has a timeline before upload finishes. Require the selected video.
+    await measure('.cl-player.has-video video[src^="blob:"]', m)
+    await page.waitForFunction(() => {
+      const player = document.querySelector(".cl-player video")
+      return player?.videoWidth > 0 && Math.abs(player.duration - 32) < 0.5
+    })
     stage = "clip timeline"
     await page.waitForFunction(
       () => Number(document.querySelector(".cl-tabs button span")?.textContent) > 0,
@@ -304,7 +315,9 @@ async function suite() {
     stage = "framing"
     await el(".reframe-modes button:nth-child(2)").click()
     await el(".force-layout input").check()
+    check(await el(".force-layout input").isChecked())
     await el(".reframe-modes button:first-child").click()
+    check((await el(".reframe-modes button:first-child").getAttribute("aria-pressed")) === "true")
     check(
       await el(".portrait-screen canvas").evaluate(
         (c) => c.width > 0 && Math.abs(c.width / c.height - 9 / 16) < 0.01,
@@ -324,6 +337,7 @@ async function suite() {
     m.clips = Number(await el('[aria-label="Clip number"]').getAttribute("max"))
     const best = await score()
     await el(".feed-save").click()
+    check((await el(".feed-save").getAttribute("aria-pressed")) === "true")
     await el('[aria-label="Next clip"]').click()
     check((await rank()) === 2 && (await score()) <= best)
     await el('[aria-label="Previous clip"]').click()
@@ -338,9 +352,17 @@ async function suite() {
     await page.waitForFunction(() => document.querySelector(".feed-overlay b")?.textContent === "#2")
     stage = "export"
     await page.setViewportSize({ width: 1440, height: 960 })
+    const expectedDuration = Number(await el('[aria-label="Preview position"]').getAttribute("max"))
     const t = performance.now()
     const [download] = await Promise.all([
-      page.waitForEvent("download", { timeout: 180000 }),
+      Promise.race([
+        page.waitForEvent("download", { timeout: 180000 }),
+        el("[role=alert]")
+          .waitFor({ state: "visible", timeout: 180000 })
+          .then(() => {
+            throw Error()
+          }),
+      ]),
       el(".feed-actions .feed-cta").click(),
     ])
     m.exportSeconds = round((performance.now() - t) / 1000)
@@ -355,8 +377,28 @@ async function suite() {
     })
     await page.waitForFunction(() => document.querySelector("video")?.src.startsWith("blob:"))
     await play()
-    Object.assign(m, await el("video").evaluate((v) => ({ width: v.videoWidth, height: v.videoHeight })))
+    Object.assign(
+      m,
+      await el("video").evaluate((v) => ({
+        width: v.videoWidth,
+        height: v.videoHeight,
+        clipSeconds: v.duration,
+      })),
+    )
     check(Math.abs(m.width / m.height - 9 / 16) < 0.01)
+    check(Math.abs(m.clipSeconds - expectedDuration) < 0.5)
+    stage = "export pixels"
+    check(
+      await el("video").evaluate((v) => {
+        const c = document.createElement("canvas")
+        c.width = 32
+        c.height = 56
+        const ctx = c.getContext("2d")
+        ctx.drawImage(v, 0, 0, 32, 56)
+        const pixels = ctx.getImageData(0, 0, 32, 56).data.filter((_, i) => i % 4 === 1)
+        return Math.max(...pixels) - Math.min(...pixels) > 20
+      }),
+    )
   })
 }
 try {
