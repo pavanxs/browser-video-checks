@@ -10,8 +10,8 @@ const speech = path.join(root, "feed-test.mp4")
 const points = JSON.parse(fs.readFileSync(path.join(root, "points.json")))
 const engine = process.env.ENGINE
 const live = process.env.DEPLOYED_FEED === "true"
-const site = process.env.TEST_ORIGIN
-const pin = process.env.TEST_PIN
+const testOrigin = process.env.TEST_ORIGIN?.trim()
+const pin = process.env.TEST_PIN?.trim()
 delete process.env.TEST_ORIGIN
 delete process.env.TEST_PIN
 const types = {
@@ -227,8 +227,8 @@ async function suite() {
       ? await webkit.launch({ headless: false })
       : await chromium.launch({ channel: engine, headless: false, args: ["--mute-audio"] })
   if (live) {
-    const target = new URL(site)
-    check(target.protocol === "https:" && target.origin === site && /^\d{4}$/.test(pin))
+    const target = new URL(testOrigin)
+    check(target.protocol === "https:" && target.origin === testOrigin && /^\d{4}$/.test(pin))
     origin = target.origin
     return feed()
   }
