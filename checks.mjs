@@ -9,6 +9,11 @@ const hd = path.join(root, "res-test-1080.mp4")
 const speech = path.join(root, "feed-test.mp4")
 const points = JSON.parse(fs.readFileSync(path.join(root, "points.json")))
 const engine = process.env.ENGINE
+const live = process.env.DEPLOYED_FEED === "true"
+const site = process.env.TEST_ORIGIN
+const pin = process.env.TEST_PIN
+delete process.env.TEST_ORIGIN
+delete process.env.TEST_PIN
 const types = {
   html: "text/html",
   js: "text/javascript",
@@ -118,6 +123,14 @@ async function test(name, route, run) {
     page.on("pageerror", () => errors++)
     await page.route("**/*", (r) => {
       const u = new URL(r.request().url())
+      if (
+        live &&
+        r.request().method() !== "GET" &&
+        !(stage === "sign in" && u.pathname === "/unlock" && r.request().method() === "POST")
+      ) {
+        blocked++
+        return r.abort()
+      }
       if (u.origin === origin || ["data:", "blob:"].includes(u.protocol)) return r.continue()
       blocked++
       return r.abort()
@@ -213,6 +226,12 @@ async function suite() {
     engine === "webkit"
       ? await webkit.launch({ headless: false })
       : await chromium.launch({ channel: engine, headless: false, args: ["--mute-audio"] })
+  if (live) {
+    const target = new URL(site)
+    check(target.protocol === "https:" && target.origin === site && /^\d{4}$/.test(pin))
+    origin = target.origin
+    return feed()
+  }
   await test("Browser", "/", async (m) => {
     m.version = parseInt(browser.version())
     Object.assign(
@@ -324,7 +343,16 @@ async function suite() {
       ),
     )
   })
-  await test("Ranked feed", "/feed", async (m) => {
+  await feed()
+}
+async function feed() {
+  await test("Ranked feed", live ? "/" : "/feed", async (m) => {
+    if (live) {
+      stage = "sign in"
+      await el('input[type="password"]').fill(pin)
+      await el('button[type="submit"]').click()
+      await ready(".feed-drop", 30000)
+    }
     await upload(speech)
     await page.getByRole("button", { name: "Cancel", exact: true }).click()
     await upload(speech)
@@ -369,7 +397,16 @@ async function suite() {
     const local = await download.path()
     check(fs.statSync(local).size > 10000)
     stage = "export playback"
-    await page.goto(origin + "/faces")
+    if (live) {
+      await page.setContent(
+        '<input type="file"><video muted controls></video><button aria-label="Play">Play</button>',
+      )
+      await page.evaluate(() => {
+        const video = document.querySelector("video")
+        document.querySelector("input").onchange = (e) => (video.src = URL.createObjectURL(e.target.files[0]))
+        document.querySelector("button").onclick = () => video.play()
+      })
+    } else await page.goto(origin + "/faces")
     await el("input[type=file]").setInputFiles({
       name: "clip." + (download.suggestedFilename().endsWith(".webm") ? "webm" : "mp4"),
       mimeType: download.suggestedFilename().endsWith(".webm") ? "video/webm" : "video/mp4",

@@ -2,6 +2,10 @@ name: Browser video checks
 on:
   workflow_dispatch:
     inputs:
+      deployed_feed:
+        type: boolean
+        description: Check the protected production feed in Chrome
+        default: false
       apple_26_only:
         type: boolean
         description: Run only the additional macOS 26 Apple silicon browsers
@@ -18,7 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         include: >-
-          ${{ fromJSON(inputs.apple_26_only &&
+          ${{ fromJSON(inputs.deployed_feed && '[{"os":"ubuntu-24.04","engine":"chrome"}]' || inputs.apple_26_only &&
           '[{"os":"macos-26","engine":"chrome"},{"os":"macos-26","engine":"webkit"}]' ||
           '[{"os":"ubuntu-24.04","engine":"chrome"},
             {"os":"ubuntu-24.04-arm","engine":"chromium"},
@@ -52,6 +56,9 @@ jobs:
         shell: bash
         env:
           ENGINE: ${{ matrix.engine }}
+          DEPLOYED_FEED: ${{ inputs.deployed_feed }}
+          TEST_ORIGIN: ${{ inputs.deployed_feed && secrets.TEST_ORIGIN || '' }}
+          TEST_PIN: ${{ inputs.deployed_feed && secrets.TEST_PIN || '' }}
         run: |
           if [[ "$RUNNER_OS" == Linux ]]; then
             xvfb-run -a node checks.mjs
