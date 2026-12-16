@@ -1,0 +1,10 @@
+node_modules/
+results.json
+*.bin
+*.zip
+*.mp4
+*.webm
+.env*
+dist/
+playwright-report/
+test-results/

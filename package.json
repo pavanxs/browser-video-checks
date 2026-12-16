@@ -1,0 +1,7 @@
+{
+  "name": "browser-video-checks",
+  "private": true,
+  "type": "module",
+  "scripts": {"test":"node checks.mjs"},
+  "dependencies":{"playwright-core":"1.66.0"}
+}

@@ -1,0 +1,64 @@
+name: Browser video checks
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: video-suite
+  cancel-in-progress: false
+jobs:
+  browser:
+    if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, engine: chrome }
+          - { os: ubuntu-24.04-arm, engine: chromium }
+          - { os: windows-2025, engine: msedge }
+          - { os: windows-11-arm, engine: msedge }
+          - { os: macos-15-intel, engine: chrome }
+          - { os: macos-15, engine: chrome }
+          - { os: macos-15, engine: webkit }
+    runs-on: ${{ matrix.os }}
+    name: ${{ matrix.os }} / ${{ matrix.engine }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - if: matrix.engine == 'chromium'
+        run: npx --no-install playwright-core install --with-deps chromium
+      - if: matrix.engine == 'webkit'
+        run: npx --no-install playwright-core install webkit
+      - name: Prepare private test inputs
+        env:
+          INPUT_URL: ${{ secrets.INPUT_URL }}
+          INPUT_KEY: ${{ secrets.INPUT_KEY }}
+        run: node prepare.mjs
+      - name: Test through the browser
+        shell: bash
+        env:
+          ENGINE: ${{ matrix.engine }}
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a node checks.mjs
+          else
+            node checks.mjs
+          fi
+      - name: Clear temporary inputs
+        if: always()
+        run: node prepare.mjs clean
+      - name: Publish numeric results
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: metrics-${{ matrix.os }}-${{ matrix.engine }}
+          path: results.json
+          if-no-files-found: ignore
+          retention-days: 7
